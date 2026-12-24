@@ -1,6 +1,6 @@
 /*
   zip_source_file_win32_ansi.c -- source for Windows file opened by UTF-8 name
-  Copyright (C) 1999-2024 Dieter Baron and Thomas Klausner
+  Copyright (C) 1999-2026 Dieter Baron and Thomas Klausner
 
   This file is part of libzip, a library to manipulate ZIP archives.
   The authors can be contacted at <info@libzip.org>
@@ -46,6 +46,7 @@ ZIP_EXTERN zip_source_t *zip_source_file_create(const char *fname, zip_uint64_t 
     int size;
     wchar_t *wfname;
     zip_source_t *source;
+    size_t alloc_size;
 
     if (fname == NULL || length < ZIP_LENGTH_UNCHECKED) {
         zip_error_set(error, ZIP_ER_INVAL, 0);
@@ -58,7 +59,11 @@ ZIP_EXTERN zip_source_t *zip_source_file_create(const char *fname, zip_uint64_t 
         zip_error_set(error, ZIP_ER_INVAL, 0);
         return NULL;
     }
-    if ((wfname = (wchar_t *)malloc(sizeof(wchar_t) * size)) == NULL) {
+    if (!ASSIGN_UNSIGNED_MULTIPLY_FITS_CAPPED(alloc_size, size, sizeof(wchar_t), SIZE_MAX)) {
+        zip_error_set(error, ZIP_ER_MEMORY, 0);
+        return NULL;
+    }
+    if ((wfname = (wchar_t *)malloc(alloc_size)) == NULL) {
         zip_error_set(error, ZIP_ER_MEMORY, 0);
         return NULL;
     }

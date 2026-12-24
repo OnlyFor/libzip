@@ -1,6 +1,6 @@
 /*
   ziptool.c -- tool for modifying zip archive in multiple ways
-  Copyright (C) 2012-2025 Dieter Baron and Thomas Klausner
+  Copyright (C) 2012-2026 Dieter Baron and Thomas Klausner
 
   This file is part of libzip, a library to manipulate ZIP archives.
   The authors can be contacted at <info@libzip.org>
@@ -52,6 +52,8 @@
 
 #include "zip.h"
 
+#include "drop_rights.h"
+
 typedef struct dispatch_table_s {
     const char *cmdline_name;
     int argument_count;
@@ -74,8 +76,8 @@ static const char *encode_filename(const char *name);
 #define USAGE_REGRESS ""
 #endif
 
-zip_t *za, *z_in[16];
-unsigned int z_in_count;
+zip_t *za, **z_in = NULL;
+size_t z_in_count, z_in_capacity = 0;
 zip_flags_t stat_flags;
 int hex_encoded_filenames = 0; // Can only be set in ziptool_regress.
 
@@ -205,6 +207,17 @@ static int add_from_zip(char *argv[]) {
     idx = strtoull(argv[2], NULL, 10);
     start = strtoull(argv[3], NULL, 10);
     len = strtoll(argv[4], NULL, 10);
+    if (z_in_count >= z_in_capacity) {
+        size_t new_capacity = z_in_capacity == 0 ? 16 : z_in_capacity * 2;
+        zip_t **new_z_in;
+
+        if (SIZE_MAX / sizeof(*z_in) < new_capacity || (new_z_in = realloc(z_in, new_capacity * sizeof(*z_in))) == NULL) {
+            fprintf(stderr, "size overflow or out of memory\n");
+            return -1;
+        }
+        z_in = new_z_in;
+        z_in_capacity = new_capacity;
+    }
     if ((z_in[z_in_count] = zip_open(argv[1], ZIP_CHECKCONS, &err)) == NULL) {
         zip_error_t error;
         zip_error_init_with_code(&error, err);
@@ -611,7 +624,7 @@ static int set_file_mtime_all(char *argv[]) {
 static int set_password(char *argv[]) {
     /* set default password */
     if (zip_set_default_password(za, argv[0]) < 0) {
-        fprintf(stderr, "can't set default password to '%s'\n", argv[0]);
+        fprintf(stderr, "can't set default password: %s\n", zip_strerror(za));
         return -1;
     }
     return 0;
@@ -986,6 +999,8 @@ int main(int argc, char *argv[]) {
     zip_uint64_t len = 0, offset = 0;
     zip_error_t error;
 
+    drop_rights(DROP_RIGHTS_ALLOW_WRITE);
+
     flags = 0;
     prg = argv[0];
 
@@ -1077,9 +1092,9 @@ int main(int argc, char *argv[]) {
 
     if (zip_close(za) == -1) {
         fprintf(stderr, "can't close zip archive '%s': %s\n", archive, zip_strerror(za));
-        return 1;
+        err = 1;
     }
-    if (ziptool_post_close(archive) < 0) {
+    else if (ziptool_post_close(archive) < 0) {
         err = 1;
     }
 
@@ -1089,6 +1104,10 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    free(z_in);
+    z_in = NULL;
+    z_in_count = 0;
+    z_in_capacity = 0;
     return err;
 }
 
@@ -1140,7 +1159,10 @@ static const char *decode_filename(const char *name) {
         fprintf(stderr, "internal buffer limit reached, increase buffer size\n");
         exit(1);
     }
-    // TODO: check that strlen(name) % 2 == 0
+    if (strlen(name) % 2 != 0) {
+        fprintf(stderr, "odd-length hex filename '%s'\n", name);
+        exit(1);
+    }
     // TODO: check with strspn that s is all hex digits
 
     unsigned char *t = (unsigned char *)filename_buffer;

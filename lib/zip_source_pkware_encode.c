@@ -1,6 +1,6 @@
 /*
   zip_source_pkware_encode.c -- Traditional PKWARE encryption routines
-  Copyright (C) 2009-2025 Dieter Baron and Thomas Klausner
+  Copyright (C) 2009-2026 Dieter Baron and Thomas Klausner
 
   This file is part of libzip, a library to manipulate ZIP archives.
   The authors can be contacted at <info@libzip.org>
@@ -158,7 +158,7 @@ static zip_int64_t pkware_encrypt(zip_source_t *src, void *ud, void *data, zip_u
             }
         }
 
-        if (ctx->eof) {
+        if (ctx->eof || length == 0) {
             return (zip_int64_t)buffer_n;
         }
 
@@ -169,7 +169,7 @@ static zip_int64_t pkware_encrypt(zip_source_t *src, void *ud, void *data, zip_u
 
         _zip_pkware_encrypt(&ctx->keys, (zip_uint8_t *)data, (zip_uint8_t *)data, (zip_uint64_t)n);
 
-        if ((zip_uint64_t)n < length) {
+        if (n == 0) {
             ctx->eof = true;
         }
 
@@ -187,7 +187,9 @@ static zip_int64_t pkware_encrypt(zip_source_t *src, void *ud, void *data, zip_u
         st->encryption_method = ZIP_EM_TRAD_PKWARE;
         st->valid |= ZIP_STAT_ENCRYPTION_METHOD;
         if (st->valid & ZIP_STAT_COMP_SIZE) {
-            st->comp_size += ZIP_CRYPTO_PKWARE_HEADERLEN;
+            if (!ASSIGN_UNSIGNED_ADD_FITS(st->comp_size, st->comp_size, ZIP_CRYPTO_PKWARE_HEADERLEN)) {
+                st->valid &= ~ZIP_STAT_COMP_SIZE;
+            }
         }
 
         return 0;
@@ -256,8 +258,8 @@ static void trad_pkware_free(struct trad_pkware *ctx) {
         return;
     }
 
-    _zip_crypto_clear(ctx->password, strlen(ctx->password));
-    free(ctx->password);
+    _zip_crypto_clear(&ctx->keys, sizeof(ctx->keys));
+    _zip_crypto_free_string(ctx->password);
     _zip_buffer_free(ctx->buffer);
     zip_error_fini(&ctx->error);
     free(ctx);

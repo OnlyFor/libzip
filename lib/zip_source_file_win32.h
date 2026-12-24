@@ -3,7 +3,7 @@
 
 /*
   zip_source_file_win32.h -- common header for Windows file implementation
-  Copyright (C) 2020-2024 Dieter Baron and Thomas Klausner
+  Copyright (C) 2020-2026 Dieter Baron and Thomas Klausner
 
   This file is part of libzip, a library to manipulate ZIP archives.
   The authors can be contacted at <info@libzip.org>
@@ -59,7 +59,7 @@ struct zip_win32_file_operations {
     BOOL(__stdcall *move_file)(const void *from, const void *to, DWORD flags);
     BOOL(__stdcall *set_file_attributes)(const void *name, DWORD attributes);
     char *(*string_duplicate)(const char *string);
-    HANDLE(__stdcall *find_first_file)(const void *name, void *data);
+    bool (*find_first_file)(const void *name, DWORD *reserved0);
 };
 
 typedef struct zip_win32_file_operations zip_win32_file_operations_t;

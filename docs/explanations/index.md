@@ -4,19 +4,21 @@ This section contains explanations of the design and rationale behind libzip. It
 
 For a comprehensive reference manual, see the [Reference](../documentation/index.md) section. To get started, refer to the [Tutorials](../tutorials/index.md) section. For examples of using libzip and how to approach various programming problems, see the [How-To Guides](../guides/index.md) section.
 
-## [Contributing to libzip](contributing.md)
+## [API Changes](api-changes.md)
 
-These guidelines provide instructions and best practices for contributing to the libzip project, including how to report issues, submit patches, and what to do before making contributions.
+--8<-- "docs/explanations/api-changes.md:summary"
 
-## [Coding Guidelines](coding.md)
-
-These guidelines outline the coding standards and best practices for contributing to the libzip project. Following these guidelines helps maintain code quality, readability, and consistency across the project.
 
 ## [Thread Safety](threads.md)
 
 --8<-- "docs/explanations/threads.md:summary"
 
 
-## [API Changes](api-changes.md)
+## [Security Hardening](hardening.md)
 
---8<-- "docs/explanations/api-changes.md:summary"
+--8<-- "docs/explanations/hardening.md:summary"
+
+
+## [Notes on Writing a ZIP Scanner](scanner.md)
+
+This section explains why using libzip (or any general-purpose ZIP library) to write a virus scanner for ZIP archives is not a good idea.

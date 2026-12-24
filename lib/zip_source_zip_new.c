@@ -1,6 +1,6 @@
 /*
   zip_source_zip_new.c -- prepare data structures for zip_fopen/zip_source_zip
-  Copyright (C) 2012-2024 Dieter Baron and Thomas Klausner
+  Copyright (C) 2012-2026 Dieter Baron and Thomas Klausner
 
   This file is part of libzip, a library to manipulate ZIP archives.
   The authors can be contacted at <info@libzip.org>
@@ -97,7 +97,7 @@ ZIP_EXTERN zip_source_t *zip_source_zip_file_create(zip_t *srcza, zip_uint64_t s
     }
 
     /* Check for overflow of end. */
-    if (len > 0 && start > 0 && start + len < start) {
+    if (len > 0 && !UNSIGNED_ADD_FITS(start, len)) {
         zip_error_set(error, ZIP_ER_INVAL, 0);
         return NULL;
     }
@@ -142,7 +142,7 @@ ZIP_EXTERN zip_source_t *zip_source_zip_file_create(zip_t *srcza, zip_uint64_t s
     compressed = (st.valid & ZIP_STAT_COMP_METHOD) && (st.comp_method != ZIP_CM_STORE);
     needs_decompress = ((flags & ZIP_FL_COMPRESSED) == 0) && compressed;
     /* when reading the whole file, check for CRC errors */
-    needs_crc = ((flags & ZIP_FL_COMPRESSED) == 0 || !compressed) && !partial_data && (st.valid & ZIP_STAT_CRC) != 0;
+    needs_crc = ((flags & ZIP_FL_COMPRESSED) == 0 || !compressed) && !partial_data;
 
     if (needs_decrypt) {
         if (password == NULL) {
@@ -167,7 +167,9 @@ ZIP_EXTERN zip_source_t *zip_source_zip_file_create(zip_t *srcza, zip_uint64_t s
         empty_data = (have_size && st.size == 0);
     }
     if (empty_data) {
-        src = zip_source_buffer_with_attributes_create(NULL, 0, 0, &attributes, error);
+        if ((src = zip_source_buffer_with_attributes_create(NULL, 0, 0, &attributes, error)) == NULL) {
+            return NULL;
+        }
         /* If we created source buffer above, we want the window source to take ownership of it. */
         take_ownership = true;
         /* if we created a buffer source above, then treat it as if
@@ -185,7 +187,7 @@ ZIP_EXTERN zip_source_t *zip_source_zip_file_create(zip_t *srcza, zip_uint64_t s
         zip_t *source_archive;
         zip_uint64_t source_index;
 
-        if (start + (zip_uint64_t)data_len > st.comp_size) {
+        if (have_comp_size && data_len > 0 && start + (zip_uint64_t)data_len > st.comp_size) {
             zip_error_set(error, ZIP_ER_INCONS, MAKE_DETAIL_WITH_INDEX(ZIP_ER_DETAIL_STORED_SIZE_MISMATCH, srcidx));
             if (take_ownership) {
                 zip_source_free(src);

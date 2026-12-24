@@ -1,3 +1,35 @@
+/*
+  Copyright (C) 2026 Dieter Baron and Thomas Klausner
+
+  This file is part of libzip, a library to manipulate ZIP archives.
+  The authors can be contacted at <info@libzip.org>
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions
+  are met:
+  1. Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in
+     the documentation and/or other materials provided with the
+     distribution.
+  3. The names of the authors may not be used to endorse or promote
+     products derived from this software without specific prior
+     written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE AUTHORS ``AS IS'' AND ANY EXPRESS
+  OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY
+  DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+  GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+  IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+  OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+
 #include "compat/src_compat.h"
 #include "shell.h"
 
@@ -26,7 +58,10 @@ static completions_t *get_option_completions(const command_t *cmd) {
 
 static completions_t *get_argument_completions(const char *prefix, size_t prefix_len, const argument_type_t *argument_type, const char *word) {
     completions_t *completions = completions_new(prefix, prefix_len);
-    argument_type->complete(completions, argument_type, word);
+    /* not all argument types provide completions */
+    if (argument_type != NULL && argument_type->complete != NULL) {
+        argument_type->complete(completions, argument_type, word);
+    }
     return completions;
 }
 
@@ -42,15 +77,16 @@ static completions_t *get_long_option_completions(const command_t *cmd, const ch
     return completions;
 }
 
-static bool add_option(invocation_t *invocation, const option_definition_t *option, const char *word, error_message_t **error_message) {
-    error_message_t *local_error_message = NULL;
+static bool add_option(invocation_t *invocation, const option_definition_t *option, const char *word, error_message_t *error_message) {
     argument_t value;
+    error_message_t local_error_message = ERROR_MESSAGE_INIT;
 
     if (!convert_argument(option->argument_type, &value, word, &local_error_message)) {
-        *error_message = error_message_new_format("invalid value for option '%s': %s", word, error_message_get(local_error_message));
-        error_message_free(local_error_message);
+        error_message_set_format(error_message, "invalid value for option '%s': %s", word, error_message_get(&local_error_message));
+        error_message_fini(&local_error_message);
         return false;
     }
+    error_message_fini(&local_error_message);
     invocation_add_option(invocation, option->id, value);
     return true;
 }
@@ -67,7 +103,7 @@ bool is_early_exit_option(int id, const int *early_exit_options) {
     return false;
 }
 
-static bool parse_commandline(invocation_t *invocation, const command_t *cmd, int *early_exit_options, int argc, char **argv, error_message_t **error_message, completions_t **completions) {
+static bool parse_commandline(invocation_t *invocation, const command_t *cmd, int *early_exit_options, int argc, char **argv, error_message_t *error_message, completions_t **completions) {
     bool in_options = true;
     bool complete = (completions != NULL);
     bool early_exit = false;
@@ -90,12 +126,31 @@ static bool parse_commandline(invocation_t *invocation, const command_t *cmd, in
 
                 equals = strchr(word, '=');
                 if (equals) {
+                    if (equals == word + 2) {
+                        if (complete) {
+                            continue;
+                        }
+                        else {
+                            error_message_set_format(error_message, "missing option name in '%s'", word);
+                            return false;
+                        }
+                    }
                     option = command_find_long_option(cmd, word + 2, equals - (word + 2));
                     if (!option) {
                         if (!complete) {
-                            *error_message = error_message_new_format("unknown option: %.*s", (int)(equals - word), word);
+                            error_message_set_format(error_message, "unknown option: %.*s", (int)(equals - word), word);
                             return false;
                         }
+                    }
+                    else if (option->argument_type == NULL) {
+                        if (!complete) {
+                            error_message_set_format(error_message, "option '%.*s' does not take a value", (int)(equals - word), word);
+                            return false;
+                        }
+                        /* in completion mode, a boolean option with an
+                           attached value has no value completions; skip it
+                           so later words can still be completed */
+                        continue;
                     }
                     else {
                         if (complete_this_word) {
@@ -123,7 +178,7 @@ static bool parse_commandline(invocation_t *invocation, const command_t *cmd, in
                                 continue;
                             }
                             else {
-                                *error_message = error_message_new_format("unknown option '%s'", word);
+                                error_message_set_format(error_message, "unknown option '%s'", word);
                                 return false;
                             }
                         }
@@ -132,7 +187,7 @@ static bool parse_commandline(invocation_t *invocation, const command_t *cmd, in
 
                         if (option->argument_type) {
                             if (i == argc - 1) {
-                                *error_message = error_message_new_format("missing value for option '%s'", word);
+                                error_message_set_format(error_message, "missing value for option '%s'", word);
                                 return false;
                             }
                             else {
@@ -164,7 +219,7 @@ static bool parse_commandline(invocation_t *invocation, const command_t *cmd, in
                             continue;
                         }
                         else {
-                            *error_message = error_message_new_format("unknown option '-%c'", *p);
+                            error_message_set_format(error_message, "unknown option '-%c'", *p);
                             return false;
                         }
                     }
@@ -174,7 +229,7 @@ static bool parse_commandline(invocation_t *invocation, const command_t *cmd, in
                     if (option->argument_type) {
                         if (*(p + 1) == '\0') {
                             if (i == argc - 1) {
-                                *error_message = error_message_new_format("missing value for option '-%c'", *p);
+                                error_message_set_format(error_message, "missing value for option '-%c'", *p);
                                 return false;
                             }
                             else {
@@ -218,11 +273,11 @@ static bool parse_commandline(invocation_t *invocation, const command_t *cmd, in
                 return true;
             }
 
-            // in_options = false; /* TODO: Or do we want to allow options after positional arguments? */
+            in_options = false;
 
             if (argument_index >= cmd->n_arguments) {
                 if (!complete) {
-                    *error_message = error_message_new("too many arguments");
+                    error_message_set(error_message, "too many arguments");
                     return false;
                 }
                 /* Can't complete unknown arguments. */
@@ -235,14 +290,16 @@ static bool parse_commandline(invocation_t *invocation, const command_t *cmd, in
                 return true;
             }
             else {
-                error_message_t *local_error_message = NULL;
                 argument_t value;
+                error_message_t local_error_message = ERROR_MESSAGE_INIT;
+
                 if (!convert_argument(argument_type, &value, word, &local_error_message)) {
                     if (!complete) {
-                        *error_message = error_message_new_format("invalid value for argument %s: %s", cmd->arguments[argument_index].name, error_message_get(local_error_message));
-                        error_message_free(local_error_message);
+                        error_message_set_format(error_message, "invalid value for argument %s: %s", cmd->arguments[argument_index].name, error_message_get(&local_error_message));
+                        error_message_fini(&local_error_message);
                         return false;
                     }
+                    error_message_fini(&local_error_message);
                 }
                 invocation_add_argument(invocation, value);
             }
@@ -262,7 +319,7 @@ static bool parse_commandline(invocation_t *invocation, const command_t *cmd, in
                     invocation_add_argument(invocation, cmd->arguments[argument_index].default_value);
                 }
                 else {
-                    *error_message = error_message_new_format("missing required argument %s", cmd->arguments[argument_index].name);
+                    error_message_set_format(error_message, "missing required argument %s", cmd->arguments[argument_index].name);
                     return false;
                 }
                 argument_index++;
@@ -273,10 +330,10 @@ static bool parse_commandline(invocation_t *invocation, const command_t *cmd, in
     return true;
 }
 
-invocation_t *invocation_new(const command_t *cmd, int *early_exit_options, size_t argc, char **argv, error_message_t **error_message, completions_t **completions) {
+invocation_t *invocation_new(const command_t *cmd, int *early_exit_options, size_t argc, char **argv, error_message_t *error_message, completions_t **completions) {
     invocation_t *invocation = malloc(sizeof(invocation_t));
     if (invocation == NULL) {
-        *error_message = error_message_new("out of memory");
+        error_message_set(error_message, "out of memory");
         return NULL;
     }
 
@@ -292,7 +349,7 @@ invocation_t *invocation_new(const command_t *cmd, int *early_exit_options, size
         invocation->options = malloc(invocation->options_capacity * sizeof(option_t));
         if (invocation->options == NULL) {
             invocation_free(invocation);
-            *error_message = error_message_new("out of memory");
+            error_message_set(error_message, "out of memory");
             return NULL;
         }
     }
@@ -300,7 +357,7 @@ invocation_t *invocation_new(const command_t *cmd, int *early_exit_options, size
         invocation->arguments = malloc(invocation->arguments_capacity * sizeof(argument_t));
         if (invocation->arguments == NULL) {
             invocation_free(invocation);
-            *error_message = error_message_new("out of memory");
+            error_message_set(error_message, "out of memory");
             return NULL;
         }
     }

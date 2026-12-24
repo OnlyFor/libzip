@@ -1,9 +1,36 @@
 /*
   zip_write_roundtrip_fuzzer.c -- fuzz the archive write/modify/serialize paths
-  Copyright (C) 2026 The libzip Authors
+  Copyright (C) 2026 Dieter Baron and Thomas Klausner
 
-  SPDX-License-Identifier: BSD-3-Clause
+  This file is part of libzip, a library to manipulate ZIP archives.
+  The authors can be contacted at <info@libzip.org>
 
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions
+  are met:
+  1. Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in
+     the documentation and/or other materials provided with the
+     distribution.
+  3. The names of the authors may not be used to endorse or promote
+     products derived from this software without specific prior
+     written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE AUTHORS ``AS IS'' AND ANY EXPRESS
+  OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY
+  DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+  GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+  IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+  OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+/*
   Coverage gap addressed:
     The existing fuzzers (zip_read_fuzzer, zip_read_file_fuzzer,
     zip_read_metadata_fuzzer) only ever OPEN an archive read-only and
@@ -36,38 +63,7 @@
 #include <string.h>
 #include <zip.h>
 
-/* Simple cursor over the fuzz input used to drive the operations. */
-typedef struct {
-    const uint8_t *p;
-    size_t len;
-    size_t pos;
-} stream_t;
-
-static uint8_t
-u8(stream_t *s) {
-    return s->pos < s->len ? s->p[s->pos++] : 0;
-}
-
-static uint16_t
-u16(stream_t *s) {
-    uint16_t v = u8(s);
-    v = (uint16_t)(v | ((uint16_t)u8(s) << 8));
-    return v;
-}
-
-/* Consume up to max bytes from the stream, returning a pointer and length. */
-static const uint8_t *
-take(stream_t *s, size_t max, size_t *out_len) {
-    size_t avail = s->len - s->pos;
-    size_t n = max;
-    if (n > avail) {
-        n = avail;
-    }
-    const uint8_t *r = s->p + s->pos;
-    s->pos += n;
-    *out_len = n;
-    return r;
-}
+#include "fuzz_stream.h"
 
 static const char *PASSWORD = "fuzzpw";
 
@@ -97,7 +93,9 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 
     za = zip_open_from_source(src, ZIP_TRUNCATE, &error);
     if (za == NULL) {
+        /* The open failed, so we still own both references. */
         zip_source_free(src); /* release our keep reference */
+        zip_source_free(src); /* release our original reference */
         zip_error_fini(&error);
         return 0;
     }
@@ -134,7 +132,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             void *buf = malloc(dlen ? dlen : 1);
             zip_source_t *fs;
             zip_int64_t idx;
-            zip_int32_t methods[3];
+            zip_int32_t methods[7];
             zip_uint16_t ems[4];
 
             if (buf == NULL) {
@@ -157,7 +155,11 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             methods[0] = ZIP_CM_STORE;
             methods[1] = ZIP_CM_DEFLATE;
             methods[2] = ZIP_CM_DEFAULT;
-            zip_set_file_compression(za, (zip_uint64_t)idx, methods[u8(&st) % 3], u8(&st) % 10);
+            methods[3] = ZIP_CM_BZIP2;
+            methods[4] = ZIP_CM_XZ;
+            methods[5] = ZIP_CM_LZMA;
+            methods[6] = ZIP_CM_ZSTD;
+            zip_set_file_compression(za, (zip_uint64_t)idx, methods[u8(&st) % 7], u8(&st) % 10);
 
             ems[0] = ZIP_EM_NONE;
             ems[1] = ZIP_EM_AES_128;
@@ -227,15 +229,15 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     }
 
     /* Round trip: reopen the freshly written archive and read it back.
-       zip_open_from_source() takes ownership of one source reference and
-       releases it on zip_close()/zip_discard(); keep one more reference so
-       our own reference survives this second open/close cycle. */
-    zip_source_keep(src);
+       The zip_close() above released the reference this archive's
+       zip_open_from_source() took, so this is our last reference to
+       src: hand it to this open.  On success the new archive owns it
+       and releases it via zip_close()/zip_discard() below; on failure
+       we still own it and free it here.  src is not used after this. */
     zip_error_init(&error);
     za = zip_open_from_source(src, 0, &error);
     if (za == NULL) {
-        zip_source_free(src); /* undo the keep above */
-        zip_source_free(src); /* release our original reference */
+        zip_source_free(src); /* open failed: we still own src */
         zip_error_fini(&error);
         return 0;
     }
@@ -261,7 +263,6 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (zip_close(za) < 0) {
         zip_discard(za);
     }
-    zip_source_free(src); /* release keep reference */
     return 0;
 }
 

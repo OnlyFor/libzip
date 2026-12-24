@@ -1,9 +1,12 @@
 set(FUZZ_PROGRAMS
+  zip_checkcons_fuzzer
+  zip_modify_fuzzer
   zip_read_file_fuzzer
   zip_read_fuzzer
   zip_read_metadata_fuzzer
-  zip_write_encrypt_aes256_file_fuzzer
-  zip_write_encrypt_pkware_file_fuzzer
+  zip_source_stack_fuzzer
+  zip_source_zip_fuzzer
+  zip_write_encrypt_fuzzer
   zip_write_roundtrip_fuzzer
 )
 

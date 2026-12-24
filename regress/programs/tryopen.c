@@ -1,6 +1,6 @@
 /*
   tryopen.c -- tool for tests that try opening zip archives
-  Copyright (C) 1999-2024 Dieter Baron and Thomas Klausner
+  Copyright (C) 1999-2026 Dieter Baron and Thomas Klausner
 
   This file is part of libzip, a library to manipulate ZIP archives.
   The authors can be contacted at <info@libzip.org>
@@ -115,10 +115,6 @@ int main(int argc, char *argv[]) {
         printf("\n");
         zip_error_fini(&error);
         error_count++;
-    }
-
-    if (error_count > 0) {
-        fprintf(stderr, "%d errors\n", error_count);
     }
 
     return error_count ? 1 : 0;

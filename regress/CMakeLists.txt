@@ -3,22 +3,44 @@ include(GenerateCommandTable)
 
 if (CMOCKA_FOUND)
   set(CMOCKA_TEST_PROGRAMS
+    arithmetic
+    buffer
     crypto_clear
     shell_completion
+    shell_invocation
+    shell_words
+    source_seek_compute_offset
   )
+
+  # When zip is built as a shared library, its directory is not on PATH when
+  # tests run, so make sure the library (and zlib) can be found on Windows.
+  set(path "$<TARGET_FILE_DIR:zip>;$ENV{PATH}")
+  if (TARGET zlib)
+    set(path "$<TARGET_FILE_DIR:zlib>;${path}")
+  endif()
+  if (NOT IS_WINDOWS)
+    string(REPLACE ";" "\\;" path "${path}")
+  endif()
 
   foreach(PROGRAM IN LISTS CMOCKA_TEST_PROGRAMS)
     add_executable(${PROGRAM} programs/${PROGRAM}.c programs/cmocka_utilities.c)
-    target_link_libraries(${PROGRAM} zip ${CMOCKA_LIBRARIES})
+    if (PROGRAM STREQUAL "buffer")
+      target_link_libraries(${PROGRAM} zip_regress ${CMOCKA_LIBRARIES})
+    else()
+      target_link_libraries(${PROGRAM} zip ${CMOCKA_LIBRARIES})
+    endif()
     target_include_directories(${PROGRAM} PRIVATE BEFORE ${PROJECT_SOURCE_DIR}/lib ${PROJECT_SOURCE_DIR}/src ${PROJECT_BINARY_DIR} ${CMOCKA_INCLUDE_DIRS}) 
 
     add_test(NAME ${PROGRAM} COMMAND ${PROGRAM})
+    set_tests_properties(${PROGRAM} PROPERTIES ENVIRONMENT "PATH=${path}")
   endforeach()
 
   # The internal symbol is hidden when zip is a shared library, so link against the file directly.
   target_sources(crypto_clear PRIVATE ${PROJECT_SOURCE_DIR}/lib/zip_crypto.c)
 
   target_link_libraries(shell_completion shell)
+  target_link_libraries(shell_invocation shell)
+  target_link_libraries(shell_words shell)
 endif()
 
 if (NIHTEST)
@@ -40,12 +62,19 @@ if (NIHTEST)
     ziptool_regress_nonrandom
   )
 
+  set(REGRESS_SOURCES_SOURCES
+    programs/regress_sources/source_hole.c
+    programs/regress_sources/source_nul.c
+  )
+
   set(ZIPSH_REGRESS_SOURCES
+    programs/zipsh/add_data.c
     programs/zipsh/add_nul.c
-    programs/zipsh/count.c
     programs/zipsh/echo.c
-    programs/zipsh/source_nul.c
+    programs/zipsh/lookup.c
+    programs/zipsh/replace_data.c
     programs/zipsh/zipsh_regress.c
+    ${REGRESS_SOURCES_SOURCES}
   )
 
   set(ZIPSH_SOURCES_RELATIVE)
@@ -55,7 +84,7 @@ if (NIHTEST)
 
 
   add_executable(zipsh_regress zipsh_regress_commands.c ${ZIPSH_REGRESS_SOURCES})
-  target_include_directories(zipsh_regress PUBLIC programs/zipsh_regress ${PROJECT_BINARY_DIR})
+  target_include_directories(zipsh_regress PUBLIC programs/zipsh_regress programs/regress_sources ${PROJECT_BINARY_DIR})
   target_link_libraries(zipsh_regress zipsh_common)
   if (ENABLE_COVERAGE)
     target_compile_options(zipsh_regress PRIVATE -coverage)
@@ -63,8 +92,8 @@ if (NIHTEST)
   endif()
 
   add_executable(zipsh_regress_nonrandom zipsh_regress_commands.c ${ZIPSH_REGRESS_SOURCES} ${ZIPSH_SOURCES_RELATIVE})
-  target_include_directories(zipsh_regress_nonrandom PUBLIC programs/zipsh_regress ${PROJECT_BINARY_DIR} ${PROJECT_SOURCE_DIR}/src/shell ${PROJECT_SOURCE_DIR}/src/zipsh ${PROJECT_SOURCE_DIR}/src)
-  target_link_libraries(zipsh_regress_nonrandom shell zip_regress)
+  target_include_directories(zipsh_regress_nonrandom PUBLIC programs/zipsh_regress programs/regress_sources ${PROJECT_BINARY_DIR} ${PROJECT_SOURCE_DIR}/src/shell ${PROJECT_SOURCE_DIR}/src/zipsh ${PROJECT_SOURCE_DIR}/src)
+  target_link_libraries(zipsh_regress_nonrandom shell_util zip_regress)
   if (ENABLE_COVERAGE)
     target_compile_options(zipsh_regress_nonrandom PRIVATE -coverage)
     target_link_options(zipsh_regress_nonrandom PRIVATE -coverage)
@@ -73,10 +102,14 @@ if (NIHTEST)
   set(SOURCESH_SOURCES
     programs/sourcesh/at_eof.c
     programs/sourcesh/begin_write.c
-    programs/sourcesh/buffer_source.c
     programs/sourcesh/close.c
     programs/sourcesh/commit_write.c
-    programs/sourcesh/file_source.c
+    programs/sourcesh/create_buffer.c
+    programs/sourcesh/create_file.c
+    programs/sourcesh/create_hole.c
+    programs/sourcesh/create_nul.c
+    programs/sourcesh/create_window.c
+    programs/sourcesh/create_zip_file.c
     programs/sourcesh/free.c
     programs/sourcesh/is_seekable.c
     programs/sourcesh/open.c
@@ -90,14 +123,14 @@ if (NIHTEST)
     programs/sourcesh/stat.c
     programs/sourcesh/tell.c
     programs/sourcesh/tell_write.c
-    programs/sourcesh/window_source.c
     programs/sourcesh/write.c
     programs/zipsh/echo.c
+    ${REGRESS_SOURCES_SOURCES}
   )
 
   add_executable(sourcesh sourcesh_commands.c ${SOURCESH_SOURCES})
-  target_include_directories(sourcesh PUBLIC programs/sourcesh ${PROJECT_BINARY_DIR})
-  target_link_libraries(sourcesh shell zip_regress)
+  target_include_directories(sourcesh PUBLIC programs/sourcesh programs/regress_sources ${PROJECT_BINARY_DIR})
+  target_link_libraries(sourcesh shell_util zip_regress)
   if (ENABLE_COVERAGE)
     target_compile_options(sourcesh PRIVATE -coverage)
     target_link_options(sourcesh PRIVATE -coverage)
@@ -125,7 +158,11 @@ if (NIHTEST)
   endforeach()
 
   foreach(PROGRAM IN LISTS HOLE_USERS)
-    target_sources(${PROGRAM} PRIVATE programs/source_hole.c)
+    target_sources(${PROGRAM} PRIVATE programs/regress_sources/source_hole.c)
+  endforeach()
+
+  foreach(PROGRAM ziptool_regress ziptool_regress_nonrandom)
+    target_sources(${PROGRAM} PRIVATE ${DROP_RIGHTS_SOURCES})
   endforeach()
 
   foreach(PROGRAM IN LISTS FUZZ_PROGRAMS)
@@ -161,14 +198,6 @@ if (NIHTEST)
     manyfiles-zip64.zip
     manyfiles.zip
   )
-
-  set(path "$<TARGET_FILE_DIR:zip>;$ENV{PATH}")
-  if (TARGET zlib)
-    set(path "$<TARGET_FILE_DIR:zlib>;${path}")
-  endif()
-  if (NOT IS_WINDOWS)
-  string(REPLACE ";" "\\;" path "${path}")
-  endif()
 
   # set(ENV{srcdir} ${PROJECT_SOURCE_DIR}/regress)
 

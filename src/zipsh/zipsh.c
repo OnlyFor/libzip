@@ -1,6 +1,6 @@
 /*
   zipsh.c -- shell for interacting with zip archives in multiple ways
-  Copyright (C) 2012-2025 Dieter Baron and Thomas Klausner
+  Copyright (C) 2012-2026 Dieter Baron and Thomas Klausner
 
   This file is part of libzip, a library to manipulate ZIP archives.
   The authors can be contacted at <info@libzip.org>
@@ -55,7 +55,7 @@ option_definition_t zipsh_options[] = {
 /* clang-format on */
 
 
-bool zipsh_setup(invocation_t *invocation, error_message_t **error_message) {
+bool zipsh_setup(invocation_t *invocation, error_message_t *error_message) {
     archive_name = invocation->arguments[ARGUMENT_ARCHIVE].string;
 
     shell_set_prompt("%s> ", archive_name);
@@ -63,12 +63,12 @@ bool zipsh_setup(invocation_t *invocation, error_message_t **error_message) {
     return open_archive(invocation, error_message);
 }
 
-bool zipsh_cleanup(bool ok, error_message_t **error_message) {
+bool zipsh_cleanup(bool ok, error_message_t *error_message) {
     return close_archive(error_message);
 }
 
 SHELL_MAIN(zipsh, NULL, ARGUMENT_SHELL)
 
 int main(int argc, char *argv[]) {
-    return shell_main(&shell_command_zipsh, argc, argv);
+    return shell_main(&shell_command_zipsh, argc, argv, DROP_RIGHTS_ALLOW_WRITE);
 }

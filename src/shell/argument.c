@@ -1,3 +1,35 @@
+/*
+  Copyright (C) 2026 Dieter Baron and Thomas Klausner
+
+  This file is part of libzip, a library to manipulate ZIP archives.
+  The authors can be contacted at <info@libzip.org>
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions
+  are met:
+  1. Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in
+     the documentation and/or other materials provided with the
+     distribution.
+  3. The names of the authors may not be used to endorse or promote
+     products derived from this software without specific prior
+     written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE AUTHORS ``AS IS'' AND ANY EXPRESS
+  OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY
+  DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+  GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+  IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+  OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -14,13 +46,13 @@ argument_type_enum_entry_t bool_entries[] = {
      {NULL, {0}}};
 /* clang-format on */
 
-bool convert_int(const argument_type_t *type, argument_t *out, const char *str, error_message_t **error_message) {
+bool convert_int(const argument_type_t *type, argument_t *out, const char *str, error_message_t *error_message) {
     char *endptr;
     zip_int64_t value = strtoll(str, &endptr, 0);
 
     if (*endptr != '\0') {
         if (error_message) {
-            *error_message = error_message_new_format("invalid integer value '%s'", str);
+            error_message_set_format(error_message, "invalid integer value '%s'", str);
         }
         return false;
     }
@@ -29,7 +61,7 @@ bool convert_int(const argument_type_t *type, argument_t *out, const char *str, 
     case sizeof(int8_t):
         if (value < INT8_MIN || value > INT8_MAX) {
             if (error_message) {
-                *error_message = error_message_new_format("value out of range for int8: '%s'", str);
+                error_message_set_format(error_message, "value out of range for int8: '%s'", str);
             }
             return false;
         }
@@ -39,7 +71,7 @@ bool convert_int(const argument_type_t *type, argument_t *out, const char *str, 
     case sizeof(int16_t):
         if (value < INT16_MIN || value > INT16_MAX) {
             if (error_message) {
-                *error_message = error_message_new_format("value out of range for int16: '%s'", str);
+                error_message_set_format(error_message, "value out of range for int16: '%s'", str);
             }
             return false;
         }
@@ -49,7 +81,7 @@ bool convert_int(const argument_type_t *type, argument_t *out, const char *str, 
     case sizeof(int32_t):
         if (value < INT32_MIN || value > INT32_MAX) {
             if (error_message) {
-                *error_message = error_message_new_format("value out of range for int32: '%s'", str);
+                error_message_set_format(error_message, "value out of range for int32: '%s'", str);
             }
             return false;
         }
@@ -62,7 +94,7 @@ bool convert_int(const argument_type_t *type, argument_t *out, const char *str, 
 
     default:
         if (error_message) {
-            *error_message = error_message_new("unsupported integer size");
+            error_message_set(error_message, "unsupported integer size");
         }
         return false;
     }
@@ -70,13 +102,13 @@ bool convert_int(const argument_type_t *type, argument_t *out, const char *str, 
     return true;
 }
 
-bool convert_uint(const argument_type_t *type, argument_t *out, const char *str, error_message_t **error_message) {
+bool convert_uint(const argument_type_t *type, argument_t *out, const char *str, error_message_t *error_message) {
     char *endptr;
     zip_uint64_t value = strtoull(str, &endptr, 0);
 
     if (*endptr != '\0') {
         if (error_message) {
-            *error_message = error_message_new_format("invalid unsigned integer value '%s'", str);
+            error_message_set_format(error_message, "invalid unsigned integer value '%s'", str);
         }
         return false;
     }
@@ -85,7 +117,7 @@ bool convert_uint(const argument_type_t *type, argument_t *out, const char *str,
     case sizeof(uint8_t):
         if (value > UINT8_MAX) {
             if (error_message) {
-                *error_message = error_message_new_format("value out of range for uint8: '%s'", str);
+                error_message_set_format(error_message, "value out of range for uint8: '%s'", str);
             }
             return false;
         }
@@ -95,7 +127,7 @@ bool convert_uint(const argument_type_t *type, argument_t *out, const char *str,
     case sizeof(uint16_t):
         if (value > UINT16_MAX) {
             if (error_message) {
-                *error_message = error_message_new_format("value out of range for uint16: '%s'", str);
+                error_message_set_format(error_message, "value out of range for uint16: '%s'", str);
             }
             return false;
         }
@@ -105,7 +137,7 @@ bool convert_uint(const argument_type_t *type, argument_t *out, const char *str,
     case sizeof(uint32_t):
         if (value > UINT32_MAX) {
             if (error_message) {
-                *error_message = error_message_new_format("value out of range for uint32: '%s'", str);
+                error_message_set_format(error_message, "value out of range for uint32: '%s'", str);
             }
             return false;
         }
@@ -118,7 +150,7 @@ bool convert_uint(const argument_type_t *type, argument_t *out, const char *str,
 
     default:
         if (error_message) {
-            *error_message = error_message_new("unsupported unsigned integer size");
+            error_message_set(error_message, "unsupported unsigned integer size");
         }
         return false;
     }
@@ -177,7 +209,7 @@ const argument_type_t argument_type_filename_instance = {
 /* clang-format on */
 
 
-bool convert_argument(const argument_type_t *type, argument_t *out, const char *str, error_message_t **error_message) {
+bool convert_argument(const argument_type_t *type, argument_t *out, const char *str, error_message_t *error_message) {
     if (type->convert == NULL) {
         out->string = (char *)str;
         return true;
@@ -196,16 +228,16 @@ completions_t *complete_argument(const argument_type_t *type, const char *str, s
 }
 
 
-bool convert_enum(const argument_type_t *type, argument_t *out, const char *str, error_message_t **error_message) {
+bool convert_enum(const argument_type_t *type, argument_t *out, const char *str, error_message_t *error_message) {
     argument_type_enum_entry_t *entries = (argument_type_enum_entry_t *)type->ud.pointer;
     for (size_t i = 0; entries[i].string != NULL; i++) {
-        if (strcmp(entries[i].string, str) == 0) {
+        if (strcasecmp(entries[i].string, str) == 0) {
             *out = entries[i].value;
             return true;
         }
     }
     if (error_message) {
-        *error_message = error_message_new_format("invalid %s '%s'", type->name, str);
+        error_message_set_format(error_message, "invalid %s '%s'", type->name, str);
     }
     return false;
 }
@@ -213,7 +245,7 @@ bool convert_enum(const argument_type_t *type, argument_t *out, const char *str,
 void complete_enum(completions_t *completions, const argument_type_t *type, const char *str) {
     argument_type_enum_entry_t *entries = (argument_type_enum_entry_t *)type->ud.pointer;
     for (size_t i = 0; entries[i].string != NULL; i++) {
-        if (strncmp(entries[i].string, str, strlen(str)) == 0) {
+        if (strncasecmp(entries[i].string, str, strlen(str)) == 0) {
             completions_add(completions, entries[i].string);
         }
     }

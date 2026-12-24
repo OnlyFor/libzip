@@ -1,6 +1,6 @@
 /*
   zip_source_file_win32_ansi.c -- source for Windows file opened by ANSI name
-  Copyright (C) 1999-2024 Dieter Baron and Thomas Klausner
+  Copyright (C) 1999-2026 Dieter Baron and Thomas Klausner
 
   This file is part of libzip, a library to manipulate ZIP archives.
   The authors can be contacted at <info@libzip.org>
@@ -32,6 +32,7 @@
 */
 
 #include "zip_source_file_win32.h"
+#include "zipint.h"
 
 static char *ansi_allocate_tempname(const char *name, size_t extra_chars, size_t *lengthp);
 static HANDLE __stdcall ansi_create_file(const void *name, DWORD access, DWORD share_mode, PSECURITY_ATTRIBUTES security_attributes, DWORD creation_disposition, DWORD file_attributes, HANDLE template_file);
@@ -41,7 +42,7 @@ static BOOL __stdcall ansi_get_file_attributes_ex(const void *name, GET_FILEEX_I
 static void ansi_make_tempname(char *buf, size_t len, const char *name, zip_uint32_t i);
 static BOOL __stdcall ansi_move_file(const void *from, const void *to, DWORD flags);
 static BOOL __stdcall ansi_set_file_attributes(const void *name, DWORD attributes);
-static HANDLE __stdcall ansi_find_first_file(const void *name, void *data);
+static bool ansi_find_first_file(const void *name, DWORD *reserved0);
 
 /* clang-format off */
 zip_win32_file_operations_t ops_ansi = {
@@ -78,7 +79,9 @@ ZIP_EXTERN zip_source_t *zip_source_win32a_create(const char *fname, zip_uint64_
 
 
 static char *ansi_allocate_tempname(const char *name, size_t extra_chars, size_t *lengthp) {
-    *lengthp = strlen(name) + extra_chars;
+    if (!ASSIGN_UNSIGNED_ADD_FITS(*lengthp, strlen(name), extra_chars)) {
+        return NULL;
+    }
     return (char *)malloc(*lengthp);
 }
 
@@ -110,6 +113,15 @@ static BOOL __stdcall ansi_set_file_attributes(const void *name, DWORD attribute
     return SetFileAttributesA((const char *)name, attributes);
 }
 
-static HANDLE __stdcall ansi_find_first_file(const void *name, void *data) {
-    return FindFirstFileA((const char *)name, data);
+static bool ansi_find_first_file(const void *name, DWORD *reserved0) {
+    WIN32_FIND_DATAA find_data;
+    HANDLE find_handle = FindFirstFileA((const char *)name, &find_data);
+
+    if (find_handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+
+    *reserved0 = find_data.dwReserved0;
+    FindClose(find_handle);
+    return true;
 }

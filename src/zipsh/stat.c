@@ -1,3 +1,35 @@
+/*
+  Copyright (C) 2026 Dieter Baron and Thomas Klausner
+
+  This file is part of libzip, a library to manipulate ZIP archives.
+  The authors can be contacted at <info@libzip.org>
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions
+  are met:
+  1. Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in
+     the documentation and/or other materials provided with the
+     distribution.
+  3. The names of the authors may not be used to endorse or promote
+     products derived from this software without specific prior
+     written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE AUTHORS ``AS IS'' AND ANY EXPRESS
+  OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY
+  DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+  GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+  IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+  OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+
 #include <errno.h>
 #include <string.h>
 
@@ -14,31 +46,25 @@ option_definition_t stat_options[] = {
 };
 /* clang-format on */
 
-bool stat_execute(invocation_t *invocation, void *context, file_matches_t *matches, file_reference_t *file_ref, error_message_t **error_message) {
+bool stat_execute(invocation_t *invocation, void *context, file_matches_t *matches, file_reference_t *file_ref, error_message_t *error_message) {
     zip_stat_t stat;
     (void)context;
     (void)matches;
     if (zip_stat_index(archive, file_ref->index, 0, &stat) < 0) {
-        *error_message = error_message_new_format("can't get file info for %s: %s", file_ref->error_info, zip_strerror(archive));
+        error_message_set_format(error_message, "can't get file info for %s: %s", file_ref->error_info, zip_strerror(archive));
         return false;
     }
 
     if (file_matches_get_index(matches, file_ref) > 0) {
         printf("\n");
     }
-    printf("Name: %s\n", stat.name);
-    printf("Index: %" PRIu64 "\n", file_ref->index);
-    printf("Size: %" PRIu64 "\n", stat.size);
-    printf("Compressed Size: %" PRIu64 "\n", stat.comp_size);
-    printf("Modification Time: %s\n", format_mtime(stat.mtime));
-    printf("CRC: %08x\n", (unsigned int)stat.crc);
-    printf("Compression Method: %s\n", enum_argument_to_string(argument_type_compression_method, (argument_t){.u64 = stat.comp_method}, true));
-    printf("Encryption Method: %s\n", enum_argument_to_string(argument_type_encryption_method, (argument_t){.u64 = stat.encryption_method}, true));
+
+    print_stat(&stat);
 
     return true;
 }
 
-bool stat_implementation(invocation_t *invocation, error_message_t **error_message) {
+bool stat_implementation(invocation_t *invocation, error_message_t *error_message) {
     file_reference_command_t command = {NULL, stat_execute, NULL, NULL};
     return file_reference_command_execute(&command, invocation, error_message);
 }

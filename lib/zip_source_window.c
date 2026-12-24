@@ -1,6 +1,6 @@
 /*
   zip_source_window.c -- return part of lower source
-  Copyright (C) 2012-2025 Dieter Baron and Thomas Klausner
+  Copyright (C) 2012-2026 Dieter Baron and Thomas Klausner
 
   This file is part of libzip, a library to manipulate ZIP archives.
   The authors can be contacted at <info@libzip.org>
@@ -81,7 +81,7 @@ zip_source_t *_zip_source_window_new(zip_source_t *src, zip_uint64_t start, zip_
     }
 
     if (length > 0) {
-        if (start + (zip_uint64_t)length < start) {
+        if (!UNSIGNED_ADD_FITS(length, start)) {
             zip_error_set(error, ZIP_ER_INVAL, 0);
             return NULL;
         }
@@ -120,7 +120,7 @@ zip_source_t *_zip_source_window_new(zip_source_t *src, zip_uint64_t start, zip_
     }
     ctx->source_archive = source_archive;
     ctx->source_index = source_index;
-    ctx->supports = (zip_source_supports(src) & (ZIP_SOURCE_SUPPORTS_SEEKABLE | ZIP_SOURCE_SUPPORTS_REOPEN)) | (zip_source_make_command_bitmap(ZIP_SOURCE_GET_FILE_ATTRIBUTES, ZIP_SOURCE_GET_DOS_TIME, ZIP_SOURCE_SUPPORTS, ZIP_SOURCE_TELL, ZIP_SOURCE_FREE, -1));
+    ctx->supports = (zip_source_supports(src) & (ZIP_SOURCE_SUPPORTS_SEEKABLE | ZIP_SOURCE_MAKE_COMMAND_BITMASK(ZIP_SOURCE_SUPPORTS_REOPEN))) | (zip_source_make_command_bitmap(ZIP_SOURCE_GET_FILE_ATTRIBUTES, ZIP_SOURCE_GET_DOS_TIME, ZIP_SOURCE_REACHED_EOF, ZIP_SOURCE_SUPPORTS, ZIP_SOURCE_TELL, ZIP_SOURCE_FREE, -1));
     if (ctx->end_valid) {
         ctx->supports |= ZIP_SOURCE_MAKE_COMMAND_BITMASK(ZIP_SOURCE_AT_EOF);
     }
@@ -181,6 +181,9 @@ static zip_int64_t window_read(zip_source_t *src, void *_ctx, void *data, zip_ui
             return zip_source_pass_to_lower_layer(src, data, len, cmd);
         }
 
+    case ZIP_SOURCE_REACHED_EOF:
+        return 0;
+
     case ZIP_SOURCE_CLOSE:
         return 0;
 
@@ -199,14 +202,20 @@ static zip_int64_t window_read(zip_source_t *src, void *_ctx, void *data, zip_ui
                 return -1;
             }
             if (ctx->end_valid) {
-                if (ctx->end + offset < ctx->end) {
+                if (!ASSIGN_UNSIGNED_ADD_FITS(ctx->end, ctx->end, offset)) {
                     /* zip archive data claims end of data past zip64 limits */
                     zip_error_set(&ctx->error, ZIP_ER_INCONS, MAKE_DETAIL_WITH_INDEX(ZIP_ER_DETAIL_CDIR_ENTRY_INVALID, ctx->source_index));
                     return -1;
                 }
-                ctx->end += offset;
+                /* ctx->start <= ctx->end, so this can't overflow. */
+                ctx->start += offset;
             }
-            ctx->start += offset;
+            else {
+                if (!ASSIGN_UNSIGNED_ADD_FITS(ctx->start, ctx->start, offset)) {
+                    zip_error_set(&ctx->error, ZIP_ER_INCONS, MAKE_DETAIL_WITH_INDEX(ZIP_ER_DETAIL_CDIR_ENTRY_INVALID, ctx->source_index));
+                    return -1;
+                }
+            }
             ctx->source_archive = NULL;
         }
 
@@ -248,6 +257,10 @@ static zip_int64_t window_read(zip_source_t *src, void *_ctx, void *data, zip_ui
         }
 
         if (ctx->needs_seek) {
+            if (ctx->offset > ZIP_INT64_MAX) {
+                zip_error_set(&ctx->error, ZIP_ER_SEEK, EOVERFLOW);
+                return -1;
+            }
             if (zip_source_seek(src, (zip_int64_t)ctx->offset, SEEK_SET) < 0) {
                 zip_error_set_from_source(&ctx->error, src);
                 if (zip_error_code_zip(&ctx->error) == ZIP_ER_INVAL) {
@@ -277,6 +290,9 @@ static zip_int64_t window_read(zip_source_t *src, void *_ctx, void *data, zip_ui
         zip_uint64_t length;
         zip_int64_t new_offset;
         zip_source_args_seek_t *args = ZIP_SOURCE_GET_ARGS(zip_source_args_seek_t, data, len, &ctx->error);
+        if (args == NULL) {
+            return -1;
+        }
 
         /*
           If we don't know the length and seek from the end, we seek in the lower source to get the new offset.
@@ -310,11 +326,10 @@ static zip_int64_t window_read(zip_source_t *src, void *_ctx, void *data, zip_ui
             return -1;
         }
 
-        if (new_offset + ctx->start < ctx->start) {
+        if (!ASSIGN_UNSIGNED_ADD_FITS_CAPPED(new_offset, (zip_uint64_t)new_offset, ctx->start, ZIP_INT64_MAX)) {
             zip_error_set(&ctx->error, ZIP_ER_INVAL, 0);
             return -1;
         }
-        new_offset += ctx->start;
 
         if (!ctx->end_valid) {
             if (zip_source_seek(src, new_offset, SEEK_SET) < 0) {
@@ -381,6 +396,10 @@ static zip_int64_t window_read(zip_source_t *src, void *_ctx, void *data, zip_ui
         return ctx->supports;
 
     case ZIP_SOURCE_TELL:
+        if (ctx->offset - ctx->start > ZIP_INT64_MAX) {
+            zip_error_set(&ctx->error, ZIP_ER_TELL, EOVERFLOW);
+            return -1;
+        }
         return (zip_int64_t)(ctx->offset - ctx->start);
 
     default:
@@ -404,9 +423,12 @@ void _zip_deregister_source(zip_t *za, zip_source_t *src) {
 
 int _zip_register_source(zip_t *za, zip_source_t *src) {
     if (za->nopen_source + 1 >= za->nopen_source_alloc) {
-        if (!ZIP_REALLOC(za->open_source, za->nopen_source_alloc, 10, &za->error)) {
+        zip_source_t **sources;
+
+        if ((sources = ZIP_REALLOC(za->open_source, za->nopen_source_alloc, 10, &za->error)) == NULL) {
             return -1;
         }
+        za->open_source = sources;
     }
 
     za->open_source[za->nopen_source++] = src;

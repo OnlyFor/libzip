@@ -1,3 +1,35 @@
+/*
+  Copyright (C) 2026 Dieter Baron and Thomas Klausner
+
+  This file is part of libzip, a library to manipulate ZIP archives.
+  The authors can be contacted at <info@libzip.org>
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions
+  are met:
+  1. Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in
+     the documentation and/or other materials provided with the
+     distribution.
+  3. The names of the authors may not be used to endorse or promote
+     products derived from this software without specific prior
+     written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE AUTHORS ``AS IS'' AND ANY EXPRESS
+  OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY
+  DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+  GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+  IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+  OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+
 #ifndef SHELL_H
 #define SHELL_H
 
@@ -5,12 +37,15 @@
 
 #include <stdio.h>
 
+#include "drop_rights.h"
+
 struct error_message {
     char *message;
     bool free_message;
 };
 
 typedef struct error_message error_message_t;
+#define ERROR_MESSAGE_INIT {NULL, false}
 
 struct completions {
     char *prefix;
@@ -65,7 +100,7 @@ typedef struct argument_type argument_type_t;
 
 struct argument_type {
     char *name;
-    bool (*convert)(const argument_type_t *type, argument_t *out, const char *str, error_message_t **error_message);
+    bool (*convert)(const argument_type_t *type, argument_t *out, const char *str, error_message_t *error_message);
     void (*complete)(completions_t *completions, const argument_type_t *type, const char *str);
     void (*free_ud)(argument_t ud);
     argument_t ud;
@@ -102,11 +137,11 @@ typedef struct option_definition option_definition_t;
 struct command {
     const char *name;
     const char *help;
-    option_definition_t *options;
+    const option_definition_t *options;
     size_t n_options;
     const argument_definition_t *arguments;
     size_t n_arguments;
-    bool (*function)(invocation_t *invocation, error_message_t **error_message);
+    bool (*function)(invocation_t *invocation, error_message_t *error_message);
 };
 
 typedef struct command command_t;
@@ -159,7 +194,7 @@ typedef struct argument_type_enum_entry argument_type_enum_entry_t;
 
 #define ARGUMENT_TYPE_ENUM(name, entries) { name, convert_enum, complete_enum, NULL, {.pointer=entries} }
 
-bool convert_enum(const argument_type_t *type, argument_t *out, const char *str, error_message_t **error_message);
+bool convert_enum(const argument_type_t *type, argument_t *out, const char *str, error_message_t *error_message);
 void complete_enum(completions_t *completions, const argument_type_t *type, const char *str);
 
 
@@ -171,20 +206,21 @@ void complete_enum(completions_t *completions, const argument_type_t *type, cons
 extern command_t *commands[];
 extern size_t n_commands;
 
-bool execute_command(const command_t *cmd, int argc, char **argv, error_message_t **error_message);
+bool execute_command(const command_t *cmd, int argc, char **argv, error_message_t *error_message);
 const command_t *find_command(const char *name);
 
-bool convert_argument(const argument_type_t *type, argument_t *out, const char *str, error_message_t **error_message);
+bool convert_argument(const argument_type_t *type, argument_t *out, const char *str, error_message_t *error_message);
 completions_t *complete_argument(const argument_type_t *type, const char *str, size_t prefix_length);
-option_definition_t *command_find_short_option(const command_t *cmd, char short_name);
-option_definition_t *command_find_long_option(const command_t *cmd, const char *long_name, size_t long_name_len);
+const option_definition_t *command_find_short_option(const command_t *cmd, char short_name);
+const option_definition_t *command_find_long_option(const command_t *cmd, const char *long_name, size_t long_name_len);
 
-error_message_t *error_message_new(const char *message);
-error_message_t *error_message_new_format(const char *fmt, ...) PRINTF_LIKE(1, 2);
-const char *error_message_get(error_message_t *error);
-void error_message_free(error_message_t *error);
+void error_message_init(error_message_t *error);
+void error_message_set(error_message_t *error, const char *message);
+void error_message_set_format(error_message_t *error, const char *fmt, ...) PRINTF_LIKE(2, 3);
+const char *error_message_get(const error_message_t *error);
+void error_message_fini(error_message_t *error);
 
-invocation_t *invocation_new(const command_t *cmd, int *early_exit_options, size_t argc, char **argv, error_message_t **error_message, completions_t **completions);
+invocation_t *invocation_new(const command_t *cmd, int *early_exit_options, size_t argc, char **argv, error_message_t *error_message, completions_t **completions);
 void invocation_free(invocation_t *invocation);
 bool invocation_add_option(invocation_t *invocation, int id, argument_t value);
 bool invocation_add_argument(invocation_t *invocation, argument_t value);
@@ -194,11 +230,11 @@ bool shell_loop(const char *script_filename);
 
 words_t *words_new(void);
 void words_free(words_t *words);
-bool words_parse(words_t *words, const char *line, error_message_t **error_message);
-bool words_parse_partial(words_t *words, const char *line, const char *end, error_message_t **error_message);
+bool words_parse(words_t *words, const char *line, error_message_t *error_message);
+bool words_parse_partial(words_t *words, const char *line, const char *end, error_message_t *error_message);
 void words_clear(words_t *words);
 
-bool print_command_help(const command_t *cmd, const char *prog_name, error_message_t **error_message);
+bool print_command_help(const command_t *cmd, const char *prog_name, error_message_t *error_message);
 
 const char* enum_argument_to_string(const argument_type_t *type, argument_t value, bool string_for_unknown);
 
@@ -215,8 +251,8 @@ const char* enum_argument_to_string(const argument_type_t *type, argument_t valu
 struct shell_command {
     command_t command;
     int shell_argument_index;
-    bool (*setup)(invocation_t *, error_message_t **);
-    bool (*cleanup)(bool ok, error_message_t **);
+    bool (*setup)(invocation_t *, error_message_t *);
+    bool (*cleanup)(bool ok, error_message_t *);
 };
 
 typedef struct shell_command shell_command_t;
@@ -224,7 +260,7 @@ typedef struct shell_command shell_command_t;
 #define SHELL_MAIN(name, help, index) \
     shell_command_t shell_command_##name = {{#name, help, name##_options, sizeof(name##_options) / sizeof(name##_options[0]), name##_arguments, sizeof(name##_arguments) / sizeof(name##_arguments[0]), NULL}, index, name##_setup, name##_cleanup};
 
-    int shell_main(shell_command_t *shell, int argc, char *argv[]);
+int shell_main(shell_command_t *shell, int argc, char *argv[], unsigned int rights);
 
 bool is_pattern(const char *str);
 
@@ -232,7 +268,7 @@ completions_t *completions_new(const char *prefix, size_t prefix_length);
 void completions_free(completions_t *completions);
 void completions_sort(completions_t *completions);
 bool completions_add(completions_t *completions, const char *match);
-char **completions_get_matches(const completions_t *completions);
+char **completions_get_matches(const completions_t *completions); /* completions may be NULL. */
 
 typedef const char* (*shell_prompt_function_t)();
 
@@ -240,7 +276,5 @@ const char* shell_get_prompt(void);
 void shell_set_prompt_function(shell_prompt_function_t prompt_function);
 void shell_set_prompt(const char *format, ...) PRINTF_LIKE(1, 2);
 
-zip_uint8_t *decode_hex(const char *hex, error_message_t **error_message);
-void print_hex(const zip_uint8_t *data, size_t len);
 
 #endif /* SHELL_H */

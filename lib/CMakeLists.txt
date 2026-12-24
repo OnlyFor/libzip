@@ -177,6 +177,10 @@ if(HAVE_CRYPTO)
   set(ZIP_SOURCES ${ZIP_SOURCES} zip_winzip_aes.c zip_source_winzip_aes_decode.c zip_source_winzip_aes_encode.c)
 endif()
 
+if(NOT HAVE_MEMCPY_S)
+  set(ZIP_SOURCES ${ZIP_SOURCES} zip_memcpy_s.c)
+endif()
+
 add_library(zip ${ZIP_SOURCES})
 add_library(libzip::zip ALIAS zip)
 target_link_libraries(zip PRIVATE ${ZIP_LIBRARIES})
@@ -194,7 +198,7 @@ add_library(zip_regress STATIC ${ZIP_SOURCES} ${PROJECT_SOURCE_DIR}/regress/prog
 set_property(TARGET zip_regress PROPERTY C_VISIBILITY_PRESET default)
 target_compile_definitions(zip_regress
   PRIVATE REGRESSION_NO_RANDOM
-  PUBLIC ZIP_STATIC
+  PUBLIC ZIP_EXTERN=
 )
 target_link_libraries(zip_regress PRIVATE ${ZIP_LIBRARIES})
 target_include_directories(zip_regress PUBLIC ${ZIP_INCLUDE_DIRS})

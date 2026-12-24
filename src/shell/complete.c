@@ -1,3 +1,36 @@
+/*
+  Copyright (C) 2026 Dieter Baron and Thomas Klausner
+
+  This file is part of libzip, a library to manipulate ZIP archives.
+  The authors can be contacted at <info@libzip.org>
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions
+  are met:
+  1. Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in
+     the documentation and/or other materials provided with the
+     distribution.
+  3. The names of the authors may not be used to endorse or promote
+     products derived from this software without specific prior
+     written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE AUTHORS ``AS IS'' AND ANY EXPRESS
+  OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY
+  DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+  GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+  IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+  OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+
+#include "common.h"
 #include "compat/src_compat.h"
 #include "shell_int.h"
 
@@ -68,13 +101,23 @@ bool completions_add(completions_t *completions, const char *match) {
 }
 
 char **completions_get_matches(const completions_t *completions) {
-    char **matches = (char **)malloc(completions->n_matches * sizeof(char *));
-    if (!matches) {
+    size_t alloc_size;
+    char **matches = NULL;
+
+    if (completions == NULL || completions->n_matches == 0) {
+        return NULL;
+    }
+    if (!UNSIGNED_ADD_FITS(completions->n_matches, 1) || !ASSIGN_UNSIGNED_MULTIPLY_FITS_CAPPED(alloc_size, completions->n_matches + 1, sizeof(char *), SIZE_MAX)) {
+        return NULL;
+    }
+    if ((matches = (char **)malloc(alloc_size)) == NULL) {
         return NULL;
     }
     for (size_t i = 0; i < completions->n_matches; i++) {
         if (completions->prefix) {
-            asprintf(matches + i, "%s%s", completions->prefix, completions->matches[i]);
+            if (asprintf(matches + i, "%s%s", completions->prefix, completions->matches[i]) < 0) {
+                matches[i] = NULL;
+            }
         }
         else {
             matches[i] = strdup(completions->matches[i]);
@@ -87,6 +130,7 @@ char **completions_get_matches(const completions_t *completions) {
             return NULL;
         }
     }
+    matches[completions->n_matches] = NULL;
     return matches;
 }
 
@@ -104,16 +148,14 @@ void completions_sort(completions_t *completions) {
 
 completions_t *complete(const char *line, size_t position, size_t *last_word_length, char *open_quote) {
     completions_t *completions = NULL;
-    error_message_t *error_message = NULL;
+    error_message_t error_message = ERROR_MESSAGE_INIT;
 
     if (completion_words == NULL) {
         completion_words = words_new();
     }
     words_clear(completion_words);
     if (!words_parse_partial(completion_words, line, line + position, &error_message)) {
-        if (error_message) {
-            error_message_free(error_message);
-        }
+        error_message_fini(&error_message);
         return NULL;
     }
 
@@ -144,9 +186,7 @@ completions_t *complete(const char *line, size_t position, size_t *last_word_len
 
         invocation = invocation_new(cmd, NULL, completion_words->n_words, completion_words->words, &error_message, &completions);
 
-        if (error_message) {
-            error_message_free(error_message);
-        }
+        error_message_fini(&error_message);
         invocation_free(invocation);
     }
     return completions;

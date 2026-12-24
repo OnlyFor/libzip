@@ -1,6 +1,6 @@
 /*
   zip_dirent.c -- read directory entry (local or central), clean dirent
-  Copyright (C) 1999-2025 Dieter Baron and Thomas Klausner
+  Copyright (C) 1999-2026 Dieter Baron and Thomas Klausner
 
   This file is part of libzip, a library to manipulate ZIP archives.
   The authors can be contacted at <info@libzip.org>
@@ -43,7 +43,7 @@
 
 static zip_string_t *_zip_dirent_process_ef_utf_8(const zip_dirent_t *de, zip_uint16_t id, zip_string_t *str, bool check_consistency);
 static zip_extra_field_t *_zip_ef_utf8(zip_uint16_t, zip_string_t *, zip_error_t *);
-static bool _zip_dirent_process_winzip_aes(zip_dirent_t *de, zip_error_t *error);
+static bool _zip_dirent_process_winzip_aes(zip_dirent_t *de, bool check_consistency, zip_error_t *error);
 
 
 void _zip_cdir_free(zip_cdir_t *cd) {
@@ -81,15 +81,17 @@ zip_cdir_t *_zip_cdir_new(zip_error_t *error) {
 
 
 bool _zip_cdir_grow(zip_cdir_t *cd, zip_uint64_t additional_entries, zip_error_t *error) {
+    zip_entry_t *entries;
     zip_uint64_t i;
 
     if (additional_entries == 0) {
         return true;
     }
 
-    if (!ZIP_REALLOC(cd->entry, cd->nentry_alloc, additional_entries, error)) {
+    if ((entries = ZIP_REALLOC(cd->entry, cd->nentry_alloc, additional_entries, error)) == NULL) {
         return false;
     }
+    cd->entry = entries;
 
     for (i = cd->nentry; i < cd->nentry_alloc; i++) {
         _zip_entry_init(cd->entry + i);
@@ -247,10 +249,7 @@ void _zip_dirent_finalize(zip_dirent_t *zde) {
         zde->comment = NULL;
     }
     if (!zde->cloned || zde->changed & ZIP_DIRENT_PASSWORD) {
-        if (zde->password) {
-            _zip_crypto_clear(zde->password, strlen(zde->password));
-        }
-        free(zde->password);
+        _zip_crypto_free_string(zde->password);
         zde->password = NULL;
     }
 }
@@ -628,7 +627,15 @@ zip_int64_t _zip_dirent_read(zip_dirent_t *zde, zip_source_t *src, zip_buffer_t 
         zip_uint32_t df_crc;
         zip_uint64_t df_comp_size, df_uncomp_size;
 
-        if (zip_source_seek(src, central_compressed_size, SEEK_CUR) != 0 || (buffer = _zip_buffer_new_from_source(src, MAX_DATA_DESCRIPTOR_LENGTH, buf, error)) == NULL) {
+        if (central_compressed_size > ZIP_INT64_MAX) {
+            zip_error_set(error, ZIP_ER_SEEK, EFBIG);
+            return -1;
+        }
+        if (zip_source_seek(src, (zip_int64_t)central_compressed_size, SEEK_CUR) != 0) {
+            zip_error_set_from_source(error, src);
+            return -1;
+        }
+        if ((buffer = _zip_buffer_new_from_source(src, MAX_DATA_DESCRIPTOR_LENGTH, buf, error)) == NULL) {
             return -1;
         }
         data_descriptor_size = 4 + (is_zip64 ? 16 : 8);
@@ -663,7 +670,7 @@ zip_int64_t _zip_dirent_read(zip_dirent_t *zde, zip_source_t *src, zip_buffer_t 
         return -1;
     }
 
-    if (!_zip_dirent_process_winzip_aes(zde, error)) {
+    if (!_zip_dirent_process_winzip_aes(zde, check_consistency, error)) {
         return -1;
     }
 
@@ -780,7 +787,7 @@ static zip_string_t *_zip_dirent_process_ef_utf_8(const zip_dirent_t *de, zip_ui
 }
 
 
-static bool _zip_dirent_process_winzip_aes(zip_dirent_t *de, zip_error_t *error) {
+static bool _zip_dirent_process_winzip_aes(zip_dirent_t *de, bool check_consistency, zip_error_t *error) {
     zip_uint16_t ef_len;
     zip_buffer_t *buffer;
     const zip_uint8_t *ef;
@@ -813,7 +820,12 @@ static bool _zip_dirent_process_winzip_aes(zip_dirent_t *de, zip_error_t *error)
 
     case 2:
         crc_valid = false;
-        /* TODO: When checking consistency, check that crc is 0. */
+        /* For AE-2, the CRC field must be zero (WinZip AE spec / appnote.txt J.2). */
+        if (check_consistency && de->crc != 0) {
+            zip_error_set(error, ZIP_ER_INCONS, ZIP_ER_DETAIL_AE2_NON_ZERO_CRC);
+            _zip_buffer_free(buffer);
+            return false;
+        }
         break;
 
     default:
@@ -1312,15 +1324,19 @@ bool _zip_dirent_apply_attributes(zip_dirent_t *de, zip_file_attributes_t *attri
     zip_uint16_t length;
     bool has_changed = false;
     zip_uint16_t version_madeby, version_needed;
+    zip_uint16_t bitflags;
 
+    /* We only want a data descriptor if explicitly requested. */
+    bitflags = de->bitflags & ~ZIP_GPBF_DATA_DESCRIPTOR;
     if (attributes->valid & ZIP_FILE_ATTRIBUTES_GENERAL_PURPOSE_BIT_FLAGS) {
         zip_uint16_t mask = attributes->general_purpose_bit_mask & ZIP_FILE_ATTRIBUTES_GENERAL_PURPOSE_BIT_FLAGS_ALLOWED_MASK;
-        zip_uint16_t bitflags = (de->bitflags & ~mask) | (attributes->general_purpose_bit_flags & mask);
-        if (de->bitflags != bitflags) {
-            de->bitflags = bitflags;
-            has_changed = true;
-        }
+        bitflags = (de->bitflags & ~mask) | (attributes->general_purpose_bit_flags & mask);
     }
+    if (bitflags != de->bitflags) {
+        de->bitflags = bitflags;
+        has_changed = true;
+    }
+
     if (attributes->valid & ZIP_FILE_ATTRIBUTES_ASCII) {
         zip_uint16_t int_attrib = (de->int_attrib & ~0x1) | (attributes->ascii ? 1 : 0);
         if (de->int_attrib != int_attrib) {
@@ -1423,7 +1439,7 @@ int zip_dirent_check_consistency(zip_dirent_t *dirent) {
         default:
             return 0;
         }
-        if (dirent->uncomp_size + header_size < dirent->uncomp_size || dirent->comp_size != dirent->uncomp_size + header_size) {
+        if (!UNSIGNED_ADD_FITS(dirent->uncomp_size, header_size) || dirent->comp_size != dirent->uncomp_size + header_size) {
             return ZIP_ER_DETAIL_STORED_SIZE_MISMATCH;
         }
     }

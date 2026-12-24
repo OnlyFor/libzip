@@ -3,7 +3,7 @@
 
 /*
   compat.h -- compatibility defines.
-  Copyright (C) 1999-2025 Dieter Baron and Thomas Klausner
+  Copyright (C) 1999-2026 Dieter Baron and Thomas Klausner
 
   This file is part of libzip, a library to manipulate ZIP archives.
   The authors can be contacted at <info@libzip.org>
@@ -60,48 +60,6 @@
 typedef char bool;
 #define true 1
 #define false 0
-#endif
-
-#if defined(HAVE_STDCKDINT_H) || defined(HAVE___BUILTIN_ADD_OVERFLOW)
-#ifdef HAVE_STDCKDINT_H
-#include <stdckdint.h>
-#else
-#define ckd_add(R, A, B) __builtin_add_overflow((A), (B), (R))
-#define ckd_mul(R, A, B) __builtin_mul_overflow((A), (B), (R))
-#define ckd_sub(R, A, B) __builtin_sub_overflow((A), (B), (R))
-#endif
-#define ckd_add_signed ckd_add
-#define ckd_add_unsigned ckd_add
-#define ckd_mul_signed ckd_mul
-#define ckd_mul_unsigned ckd_mul
-#define ckd_sub_signed ckd_sub
-#define ckd_sub_unsigned ckd_sub
-#else
-#define ckd_add_signed(R, A, B) \
-    ((*(R) = (A) + (B)), \
-     (((A) > 0 && (B) > 0 && *(R) < 0) || \
-      ((A) < 0 && (B) < 0 && *(R) > 0)))
-
-#define ckd_add_unsigned(R, A, B) \
-    ((*(R) = (A) + (B)), (*(R) < (A)))
-
-#define ckd_sub_signed(R, A, B) \
-    ((*(R) = (A) - (B)), \
-     (((A) >= 0 && (B) < 0 && *(R) <= 0) || \
-      ((A) < 0 && (B) > 0 && *(R) >= 0)))
-
-#define ckd_sub_unsigned(R, A, B) \
-    ((*(R) = (A) - (B)), ((A) < (B)))
-
-#define ckd_mul_signed(R, A, B) \
-    ((*(R) = (A) * (B)), \
-     (((A) > 0 && (B) > 0 && *(R) <= 0) || \
-      ((A) < 0 && (B) < 0 && *(R) <= 0) || \
-      ((A) > 0 && (B) < 0 && *(R) >= 0) || \
-      ((A) < 0 && (B) > 0 && *(R) >= 0)))
-
-#define ckd_mul_unsigned(R, A, B) \
-    (((B) == 0) ? (*(R) = 0, 0) : ((*(R) = (A) * (B)), (*(R) / (B) != (A))))
 #endif
 
 #include <errno.h>
@@ -241,7 +199,9 @@ typedef long zip_off_t;
 #endif
 
 #ifndef HAVE_MEMCPY_S
-#define memcpy_s(dest, destsz, src, count) (memcpy((dest), (src), (count)) == NULL)
+#include <stddef.h>
+int zip_memcpy_s(void *dest, size_t destsz, const void *src, size_t count);
+#define memcpy_s zip_memcpy_s
 #endif
 
 #ifndef HAVE_SNPRINTF_S
@@ -257,6 +217,14 @@ typedef long zip_off_t;
 #define strcasecmp _stricmp
 #elif defined(HAVE_STRICMP)
 #define strcasecmp stricmp
+#endif
+#endif
+
+#if !defined(HAVE_STRNCASECMP)
+#if defined(HAVE__STRNICMP)
+#define strncasecmp _strnicmp
+#elif defined(HAVE_STRNICMP)
+#define strncasecmp strnicmp
 #endif
 #endif
 

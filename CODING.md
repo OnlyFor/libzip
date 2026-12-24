@@ -54,6 +54,10 @@ void my_struct_fini(my_struct_t *s);
 
 If the same logic is needed in multiple places, consider creating a helper function instead of duplicating code. This promotes code reuse and maintainability.
 
+### Fix Underlying Issues, not Local Symptoms
+
+When encountering a bug or unexpected behavior, focus on identifying and fixing the root cause rather than applying fixes that only address the one occurrence of the problem.
+
 ## Public API
 
 ### Naming Conventions
@@ -113,21 +117,36 @@ ZIP_EXTERN const char *_Nonnull zip_libzip_version(void);
 
 ## Testing
 
-For tests reading input files or creating output files, we use [nihtest](https://nih.at/nihtest/). It is a framework to test command-line programs, allowing to set up input files and comparing output against expected results.
+libzip has an extensive test suite. 
 
-For unit tests, we use [CMocka](https://cmocka.org/).
+While we strive for good coverage, we also want to avoid the test suite being orders of magnitude larger than the library itself. 
 
-We prefer data driven tests over one-off programs. For API level tests, use `ziptool_regress`.
+Adhere to the following guidelines. Submissions that disregard these guidelines **will be rejected**.
 
-We plan to add tools that allow testing of other components, e.g. sources. These will take commands from stdin, one command per line, and be able to run a series of commands in a single test. This allows for more complex testing scenarios and better coverage of the codebase.
+### nihtest
 
-### Test Interface
+For tests reading input files or creating output files, use [nihtest](https://nih.at/nihtest/). It is a framework to test command-line programs, allowing to set up input files and comparing output against expected results.
 
-If a test contains multiple sub-tests, all of them should be run, even if some fail. This ensures that all aspects of the code are tested and any issues are identified.
+#### Standard Test Programs
 
-A test program should exit with status code 0 if all sub-tests succeed, 1 if any sub-test fails, and 77 if the test was skipped. 
+When possible, use `zipsh_regress` or `sourcesh` instead of writing custom test programs. If your test requires functionality not provided by these tools, adding it to the tools is preferred. When in doubt, ask the maintainers first. 
 
-If it is run in verbose mode, it should print details of each failure, including status and difference between expected and actual results for each sub-test.
+We will not accept standalone test programs that could have been written using these tools, nor any such additions to existing standalone test programs. If you need to write a custom test program, clearly explain why the existing tools are insufficient.
+
+#### Input Files
+
+Place input files in the `data` directory or inline in the nihtest case; do not create them dynamically within the test program.
+
+### Unit Tests
+
+For unit tests, use [CMocka](https://cmocka.org/). We will not accept unit tests that do not use CMocka.
+
+If your test directly calls internal functions, link it against `zip_regress`. 
+
+We prefer using `run_test_table()` for repeated test scenarios instead of writing separate test functions for each input combination.  It is provided in `cmocka_utilities.h`.
+
+Test programs that contain multiple sub-tests must run all tests and report the results for each sub-test individually. They should not stop execution after a sub-test fails.
+
 
 ## Documentation
 

@@ -8,15 +8,29 @@ These items are considered good candidates for contributions.
 
 These items are clearly defined and can be directly implemented.
 
-- Enable sanitizers in CI builds.
+- Add `buffersh` that exposes the `zip_buffer_t` API. The `data` argument for `_zip_buffer_new()` should be a command-line argument, hex-encoded. 
 
-- Add test to add/replace/remove files in torrentzip archives using `zipsh`.
+- Add directory listing backend for Windows and Unix without FTS using `opendir()` and `readdir()`.
 
 ## Discussion Needed
 
 These items need clarifications, especially regarding implementation details and expected behavior. Open a discussion before implementing them.
 
-- Add test program for testing `zip_source_t` API using the `shell` library.
+- Switch existing one-off test programs to `zipsh_regress`, `sourcesh`, or CMocka, where possible.
+
+- Increase test code coverage while keeping the size of the test suite reasonably small.
+
+- Add support for Extended Timestamp extra field, keeping it in sync with `last_mod_mtime`.
+  - When opening an archive, if the Extended Timestamp extra field is present, `last_mod_mtime` should be initialized from it.
+  - When the extra field is set, `last_mod_mtime` should be updated to match it.
+  - In `zip_file_set_mtime()`, if the time cannot be represented as the standard DOS time, an Extended Timestamp extra field should be created to store the full timestamp. If the extra field already exists, it should be updated accordingly.
+  - Extended Timestamp extra field stores times in UTC, while the libzip API uses local time. It is probably best to use UTC internally and convert to local time when returning the time to the user. It may be worthwhile to add a flag to the `flags` argument to get/set UTC directly.
+  - In `zip_close()`, handle `mtime` from stat information provided by source.
+  - Check what else needs to be handled to get consistent and understandable behavior.
+
+# Not Seeking Contributions
+
+These are topics we are currently discouraging contributions for.
 
 
 # Internal Only
@@ -25,18 +39,15 @@ These items are intended for internal use only and are not meant to be implement
 
 ## zipsh
 
-- move add with data, replace to `zipsh_regress`
-- move count to `zipsh`
 - add/extract
   - option to omit directory names in target file names
   - option for recursive
   - option to specify target filename (error if multiple source files specified)
   - add: option to follow/omit symbolic links?
+  - option to preserve timestamps, default? only for extract?
 - Create archive by default? Calling it with non-existing file doesn't give an error, which is counterintuitive.
-- Don't accept options after non-option arguments. Adapt tests.
 - Documentation.
 - Add more commands.
-- enum argument types: match case insensitive. default case as looks better
 - fnmatch(): error handling, honor case sensitivity from flags, use FNM_PATHNAME, FNM_PERIOD?
 - Add support for changing argument type depending on options (e.g. `cat -i`)
 - Switch tests to `zipsh_regress`.
@@ -51,11 +62,21 @@ These items are intended for internal use only and are not meant to be implement
 - fopen &c
 - zip archive hole, buffer
 
+### sourcesh
+
+#### Missing Commands
+
+- begin_write_cloning
+- create_encrypt
+- create_decrypt
+- create_buffer: attributes, fragments
+
+
 ## Tests
 
 ### Infrastructure
 
-- Switch existing one-off test programs to `zipsh_regress`, sources shell, or CMocka, where possible.
+
 
 
 
@@ -172,7 +193,6 @@ const zip_uint8_t *zip_get_archive_prefix(struct zip *za, zip_uint64_t *lengthp)
 
 ## Infrastructure
 
-* add coverage reports, e.g. using gcovr or https://github.com/eddyxu/cpp-coveralls (coveralls.io)
 * review guidelines/community standards
   - [Linux Foundation Core Infrastructure Initiative Best Practices](https://bestpractices.coreinfrastructure.org/)
   - [Readme Maturity Level](https://github.com/LappleApple/feedmereadmes/blob/master/README-maturity-model.md)

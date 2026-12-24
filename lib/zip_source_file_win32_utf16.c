@@ -1,6 +1,6 @@
 /*
   zip_source_file_win32_utf16.c -- source for Windows file opened by UTF-16 name
-  Copyright (C) 1999-2024 Dieter Baron and Thomas Klausner
+  Copyright (C) 1999-2026 Dieter Baron and Thomas Klausner
 
   This file is part of libzip, a library to manipulate ZIP archives.
   The authors can be contacted at <info@libzip.org>
@@ -42,7 +42,7 @@ static void utf16_make_tempname(char *buf, size_t len, const char *name, zip_uin
 static BOOL __stdcall utf16_move_file(const void *from, const void *to, DWORD flags);
 static BOOL __stdcall utf16_set_file_attributes(const void *name, DWORD attributes);
 static char *utf16_strdup(const char *string);
-static HANDLE __stdcall utf16_find_first_file(const void *name, void *data);
+static bool utf16_find_first_file(const void *name, DWORD *reserved0);
 
 
 /* clang-format off */
@@ -81,8 +81,12 @@ ZIP_EXTERN zip_source_t *zip_source_win32w_create(const wchar_t *fname, zip_uint
 
 
 static char *utf16_allocate_tempname(const char *name, size_t extra_chars, size_t *lengthp) {
-    *lengthp = wcslen((const wchar_t *)name) + extra_chars;
-    return (char *)malloc(*lengthp * sizeof(wchar_t));
+    size_t alloc_size;
+
+    if (!ASSIGN_UNSIGNED_ADD_FITS(*lengthp, wcslen((const wchar_t *)name), extra_chars) || !ASSIGN_UNSIGNED_MULTIPLY_FITS_CAPPED(alloc_size, *lengthp, sizeof(wchar_t), SIZE_MAX)) {
+        return NULL;
+    }
+    return (char *)malloc(alloc_size);
 }
 
 
@@ -131,6 +135,15 @@ static char *utf16_strdup(const char *string) {
 }
 
 
-static HANDLE __stdcall utf16_find_first_file(const void *name, void *data) {
-    return FindFirstFileW((const wchar_t *)name, data);
+static bool utf16_find_first_file(const void *name, DWORD *reserved0) {
+    WIN32_FIND_DATAW find_data;
+    HANDLE find_handle = FindFirstFileW((const wchar_t *)name, &find_data);
+
+    if (find_handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+
+    *reserved0 = find_data.dwReserved0;
+    FindClose(find_handle);
+    return true;
 }

@@ -1,6 +1,6 @@
 /*
   zip_error_sterror.c -- get string representation of struct zip_error
-  Copyright (C) 1999-2025 Dieter Baron and Thomas Klausner
+  Copyright (C) 1999-2026 Dieter Baron and Thomas Klausner
 
   This file is part of libzip, a library to manipulate ZIP archives.
   The authors can be contacted at <info@libzip.org>
@@ -61,9 +61,8 @@ ZIP_EXTERN const char *zip_error_strerror(zip_error_t *err) {
 
         switch (_zip_err_str[err->zip_err].type) {
         case ZIP_ET_SYS: {
-            size_t len = strerrorlen_s(err->sys_err) + 1;
-            system_error_buffer = malloc(len);
-            if (system_error_buffer == NULL) {
+            size_t len;
+            if (!ASSIGN_UNSIGNED_ADD_FITS(len, strerrorlen_s(err->sys_err), 1) || ((system_error_buffer = (char *)malloc(len)) == NULL)) {
                 return _zip_err_str[ZIP_ER_MEMORY].description;
             }
             strerror_s(system_error_buffer, len, err->sys_err);
@@ -119,18 +118,17 @@ ZIP_EXTERN const char *zip_error_strerror(zip_error_t *err) {
         size_t length = strlen(system_error_string);
         if (zip_error_string) {
             size_t length_error = strlen(zip_error_string);
-            if (length + length_error + 2 < length) {
+            if (!ASSIGN_UNSIGNED_ADD_THREE_FITS(length, length, length_error, 2)) {
                 free(system_error_buffer);
                 return _zip_err_str[ZIP_ER_MEMORY].description;
             }
-            length += length_error + 2;
         }
-        if (length == SIZE_MAX || (s = (char *)malloc(length + 1)) == NULL) {
+        if (!ASSIGN_UNSIGNED_ADD_FITS(length, length, 1) || (s = (char *)malloc(length)) == NULL) {
             free(system_error_buffer);
             return _zip_err_str[ZIP_ER_MEMORY].description;
         }
 
-        snprintf_s(s, length + 1, "%s%s%s", (zip_error_string ? zip_error_string : ""), (zip_error_string ? ": " : ""), system_error_string);
+        snprintf_s(s, length, "%s%s%s", (zip_error_string ? zip_error_string : ""), (zip_error_string ? ": " : ""), system_error_string);
         err->str = s;
 
         free(system_error_buffer);
